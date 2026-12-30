@@ -2017,19 +2017,23 @@ body.is-paused .dock-art.spin { animation-play-state: paused; }
   scroll-behavior: smooth;
 }
 .np-grid {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
   height: calc(100% - 8px);
   min-height: 360px;
   flex: none;
   display: grid;
-  grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: minmax(250px, 360px) minmax(0, 1fr);
+  gap: 44px;
   align-items: center;
-  padding: 8px 0 16px;
+  padding: 8px 16px 16px;
 }
 .np-comments-sec {
-  max-width: 860px;
+  width: 100%;
+  max-width: 920px;
   margin: 8px auto 36px;
-  padding: 24px 8px 0;
+  padding: 24px 16px 0;
   border-top: 1px solid var(--sp-stroke);
   display: flex;
   flex-direction: column;
@@ -2078,8 +2082,8 @@ body.is-paused .dock-art.spin { animation-play-state: paused; }
   background: radial-gradient(circle, var(--accent-soft) 0%, transparent 72%);
 }
 .np-disc {
-  width: 204px;
-  height: 204px;
+  width: 220px;
+  height: 220px;
   border-radius: 50%;
   background: var(--sp-card);
   border: 2px solid var(--accent-border);
