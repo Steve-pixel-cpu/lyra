@@ -1,0 +1,36 @@
+[package]
+name = "music-player"
+version = "1.0.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "gzip", "json", "stream"] }
+futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["fs", "io-util", "net", "macros"] }
+# 网易云 weapi 加密扫码登录 (RustCrypto cipher 0.5 生态: aes 0.9 + cbc/ecb 0.2)
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
+ecb = { version = "0.2", features = ["alloc"] }
+base64 = "0.22"
+num-bigint = "0.4"
+rand = "0.8"
+hex = "0.4"
+md5 = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

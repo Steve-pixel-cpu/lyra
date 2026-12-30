@@ -1,0 +1,406 @@
+/* ============================================================
+ * tool-hub 共享窗口壳与基础组件样式
+ * 无边框圆角容器 + 42px 自绘标题栏 + 玻璃 Tip/弹层/Toast/控件
+ * ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 选区高亮: 跟随强调色, 50% 保证明显可见 (aulos 做法) */
+::selection { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+
+/* ===== 无边框圆角外壳 ===== */
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* 8px = Win11 DWMWCP_ROUND 的系统圆角半径, 仅负责把内容裁进圆角。
+     边缘定义: DWM 只出系统圆角 (Rust 侧 BORDER_COLOR=NONE 不画系统边框,
+     免得按系统深浅色出白圈); 描边由这里 1px 内环承担, 颜色随应用主题 */
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--shell-line), var(--shell-highlight);
+  transition: background .16s ease, box-shadow .16s ease;
+}
+
+/* 最大化态: 铺满工作区, 切方角, 防止四角透白 */
+:root[data-max="1"] body,
+:root[data-max="1"] #app {
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-max="1"] body { background: var(--bg); }
+:root[data-max="1"] header.titlebar { border-radius: 0; }
+
+/* ===== 标准 42px 标题栏 ===== */
+header.titlebar {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  flex-shrink: 0;
+  background: var(--bg-side);
+  border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag;
+  user-select: none;
+  padding-left: 14px;
+}
+
+.tb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  -webkit-app-region: drag;
+}
+
+.tb-logo-ic {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--accent);
+}
+
+.tb-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: .2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.tb-badge.ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+  color: var(--ok);
+}
+
+.grow { flex: 1; min-width: 8px; }
+
+.tb-controls {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+.tb-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 4px;
+  flex: none;
+}
+
+.tb-btn {
+  width: 42px;
+  height: 100%;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background .12s, color .12s;
+}
+.tb-btn:hover { background: var(--hover); color: var(--text); }
+.tb-btn:active { background: var(--active); }
+.tb-btn:active .tb-ic { transform: scale(.86); }
+.tb-btn.on { color: var(--accent); background: var(--accent-soft); }
+.tb-btn.tb-win { width: 44px; cursor: default; }
+.tb-btn.tb-close:hover { background: var(--err); color: #fff; }
+.tb-btn.tb-close:active { filter: brightness(.9); }
+.tb-ic { width: 14px; height: 14px; pointer-events: none; flex: none; transition: transform .12s var(--ease); }
+.tb-win .tb-ic { width: 10px; height: 10px; }
+
+.tb-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  margin-right: 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  transition: background .14s, border-color .14s, transform .12s var(--ease), box-shadow .16s var(--ease);
+}
+.tb-action:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+}
+.tb-action:active { transform: scale(.93); }
+.tb-action svg { width: 13px; height: 13px; pointer-events: none; }
+
+/* ===== 通用按钮 / 分段 / 开关 ===== */
+.seg-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 2px;
+}
+/* 分段控件按钮: aulos 配方 — 内凹极浅槽 + 纯净浮起卡(不堆灰块、不染强调色)。
+   槽底 color-mix(text 5%) 深浅两态自适应; 选中项深色 surface-3+内高光, 浅色纯白 */
+.seg {
+  border: none;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text-3);
+  padding: 2.5px;
+  gap: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 9px;
+  white-space: nowrap;
+  transition: background .12s, color .12s, box-shadow .12s, transform .12s var(--ease);
+}
+:root[data-theme="light"] .seg { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.seg:hover { color: var(--text); }
+.seg:active { transform: scale(.94); }
+.seg.active {
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2.5px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+:root[data-theme="light"] .seg.active {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 0 0 0.5px rgba(0, 0, 0, .05);
+}
+
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: inline-block;
+}
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch i {
+  position: absolute;
+  inset: 0;
+  background: var(--border-strong);
+  border-radius: 999px;
+  transition: background .16s var(--ease);
+}
+.switch i::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  top: 2px;
+  left: 2px;
+  transition: transform .16s var(--ease);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+}
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(16px); }
+
+/* ===== 统一玻璃悬浮提示 (#tip) ===== */
+#tip {
+  position: fixed;
+  z-index: 500;
+  max-width: 320px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: break-word;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity .12s, transform .12s;
+}
+#tip.show { opacity: 1; transform: none; }
+
+/* ===== 统一强调色玻璃弹层 (#accent-pop) ===== */
+#accent-pop {
+  position: fixed;
+  z-index: 320;
+  width: 184px;
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 10px 12px 12px;
+  animation: hub-pop-in .15s var(--ease);
+}
+#accent-pop.hidden { display: none !important; }
+.accent-head {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--text-3);
+  margin: 0 2px 9px;
+}
+.accent-row { display: flex; justify-content: space-between; gap: 8px; }
+.accent-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--dot);
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+  transition: transform .12s, box-shadow .12s;
+}
+.accent-dot:hover { transform: scale(1.14); }
+.accent-dot.sel { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--dot); }
+.accent-dot.sel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .94);
+}
+.accent-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+#accent-rgb {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: none;
+  cursor: pointer;
+  flex: none;
+}
+#accent-rgb::-webkit-color-swatch-wrapper { padding: 2px; }
+#accent-rgb::-webkit-color-swatch { border: none; border-radius: 4px; }
+#accent-hex {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  outline: none;
+  transition: border-color .12s;
+}
+#accent-hex:focus { border-color: var(--accent-border); }
+#accent-hex::placeholder { color: var(--text-3); }
+
+/* ===== 统一底部居中胶囊 Toast (#toast) ===== */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%) translateY(8px);
+  max-width: min(420px, calc(100vw - 32px));
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 7px 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 420;
+  transition: opacity .18s var(--ease), transform .18s var(--ease);
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); color: var(--ok); }
+#toast.bad { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); color: var(--err); }
+
+/* ===== 通用细滚动条 (aulos 配方: 9px, 滑块有最小长度, 内容再长不缩成一小截) ===== */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  min-height: 22px;
+  min-width: 22px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.hidden { display: none !important; }
+
+@keyframes hub-pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hub-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .42; }
+}
