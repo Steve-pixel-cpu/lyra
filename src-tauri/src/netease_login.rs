@@ -392,8 +392,8 @@ pub async fn personal_fm() -> Result<Value, String> {
     Ok(data)
 }
 
-/// 我喜欢的音乐的歌单 id = 账户 userId (网易云约定: 收藏夹 id == uid)
-/// 这里直接拉该歌单详情即可。红心接口 /api/radio/like 仅用于收藏动作, 同步不需要。
+// 我喜欢的音乐的歌单 id = 账户 userId (网易云约定: 收藏夹 id == uid)
+// 这里直接拉该歌单详情即可。红心接口 /api/radio/like 仅用于收藏动作, 同步不需要。
 
 // ---------------- MD5 (RFC 1321 紧凑实现, 免第三方依赖) ----------------
 

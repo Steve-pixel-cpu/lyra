@@ -48,8 +48,10 @@ fn dl_client() -> &'static reqwest::Client {
     })
 }
 
-fn bili_link_cache() -> &'static RwLock<HashMap<String, (Vec<String>, Instant)>> {
-    static CACHE: OnceLock<RwLock<HashMap<String, (Vec<String>, Instant)>>> = OnceLock::new();
+type BiliLinkCache = RwLock<HashMap<String, (Vec<String>, Instant)>>;
+
+fn bili_link_cache() -> &'static BiliLinkCache {
+    static CACHE: OnceLock<BiliLinkCache> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -763,12 +765,11 @@ fn parse_bili_search_html(body: &str, limit: usize) -> Vec<SongBrief> {
             if rest.starts_with("BV1")
                 && rest.bytes().all(|b| b.is_ascii_alphanumeric())
                 && body[id_start + 12..].starts_with("/\"")
+                && starts.last().map(|(_, prev)| prev != rest).unwrap_or(true)
             {
-                if starts.last().map(|(_, prev)| prev != rest).unwrap_or(true) {
-                    starts.push((abs, rest.to_string()));
-                    if starts.len() >= limit {
-                        break;
-                    }
+                starts.push((abs, rest.to_string()));
+                if starts.len() >= limit {
+                    break;
                 }
             }
         }
@@ -1349,7 +1350,7 @@ fn list_music_downloads(dir: Option<String>) -> Vec<MusicDownloadDto> {
             modified,
         });
     }
-    items.sort_by(|a, b| b.modified.cmp(&a.modified));
+    items.sort_by_key(|a| std::cmp::Reverse(a.modified));
     items
 }
 
@@ -2097,9 +2098,9 @@ static PENDING_UPDATE: std::sync::LazyLock<Mutex<Option<tauri_plugin_updater::Up
     std::sync::LazyLock::new(|| Mutex::new(None));
 static INSTALL_STARTED: std::sync::LazyLock<Mutex<bool>> =
     std::sync::LazyLock::new(|| Mutex::new(false));
-static PENDING_INSTALL: std::sync::LazyLock<
-    Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
-> = std::sync::LazyLock::new(|| Mutex::new(None));
+type PendingInstall = Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>;
+static PENDING_INSTALL: std::sync::LazyLock<PendingInstall> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
 
 // phase: 0=空闲 1=下载中 2=安装中 3=下载失败 4=已下载待安装
 static UPD_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);

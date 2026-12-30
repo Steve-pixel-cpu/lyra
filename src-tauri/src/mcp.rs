@@ -218,7 +218,7 @@ async fn handle_connection(mut stream: tokio::net::TcpStream, app: AppHandle) ->
         }
         return Ok(());
     }
-    if path == "/" || path == "" {
+    if path == "/" || path.is_empty() {
         let info = format!(
             "music-player MCP server\r\nPOST {MCP_PATH} with JSON-RPC 2.0 (MCP Streamable HTTP)\r\n"
         );
@@ -328,10 +328,8 @@ async fn dispatch_message(msg: &Value, app: &AppHandle) -> Option<Value> {
     let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
 
-    if id.is_none() {
-        // 通知 (notifications/initialized 等): 不回包
-        return None;
-    }
+    // 通知 (notifications/initialized 等): 不回包
+    id.as_ref()?;
     let result = match method {
         "initialize" => Some(initialize_result(params)),
         "ping" => Some(json!({})),

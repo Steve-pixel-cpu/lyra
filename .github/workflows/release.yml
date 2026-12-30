@@ -51,6 +51,7 @@ jobs:
 
       - name: Generate latest.json
         if: github.ref_type == 'tag'
+        shell: bash
         run: node scripts/make-latest.js --tag "$GITHUB_REF_NAME" --dist src-tauri/target/release/bundle/nsis --repo "$GITHUB_REPOSITORY"
 
       - name: Upload workflow artifact
@@ -65,6 +66,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
