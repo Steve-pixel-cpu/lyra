@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/Steve-pixel-cpu/lyra)](https://github.com/Steve-pixel-cpu/lyra/releases)
 [![CI](https://github.com/Steve-pixel-cpu/lyra/actions/workflows/ci.yml/badge.svg)](https://github.com/Steve-pixel-cpu/lyra/actions/workflows/ci.yml)
 
-Named after the Ancient Greek constellation Lyra and Apollo's lyre. A lightweight, native desktop music player built with **Rust + Tauri v2** (~1.5 MB NSIS installer, zero Python/Electron overhead), featuring NetEase Cloud Music & Bilibili audio streaming, synced bilingual lyrics, a 10-band WebAudio EQ, and a built-in **MCP server** for AI agents.
+Named after the Ancient Greek constellation Lyra and Apollo's lyre. A lightweight, native desktop music player built with **Rust + Tauri v2** (~2 MB NSIS installer, zero Python/Electron overhead), featuring NetEase Cloud Music & Bilibili audio streaming, synced bilingual lyrics, a 10-band WebAudio EQ, and a built-in **MCP server** for AI agents.
 
 </div>
 
