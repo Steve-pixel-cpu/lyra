@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/Steve-pixel-cpu/lyra)](https://github.com/Steve-pixel-cpu/lyra/releases)
 [![CI](https://github.com/Steve-pixel-cpu/lyra/actions/workflows/ci.yml/badge.svg)](https://github.com/Steve-pixel-cpu/lyra/actions/workflows/ci.yml)
 
-取名自古希腊天琴座与阿波罗里拉琴。基于 **Rust + Tauri v2** 的纯原生轻量桌面音乐播放器，无 Python 运行时、无 Electron 臃肿体积（安装包 ~2 MB），支持网易云音乐与 B 站音频流、同步滚动歌词、10 段参量均衡器以及内置 **MCP 点歌服务**。
+取名自古希腊天琴座与阿波罗里拉琴。基于 **Rust + Tauri v2** 的纯原生轻量桌面音乐播放器，无 Python 运行时、无 Electron 臃肿体积（安装包 ~1.6 MB），支持网易云音乐与 B 站音频流、同步滚动歌词、10 段参量均衡器以及内置 **MCP 点歌服务**。
 
 </div>
 
