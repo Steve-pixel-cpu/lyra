@@ -2091,9 +2091,145 @@ fn capture_win_state(win: &tauri::WebviewWindow, force_flush: bool) {
     }
 }
 
+// ============================ 应用内自动更新 (tauri-plugin-updater) ============================
+
+static PENDING_UPDATE: std::sync::LazyLock<Mutex<Option<tauri_plugin_updater::Update>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+static INSTALL_STARTED: std::sync::LazyLock<Mutex<bool>> =
+    std::sync::LazyLock::new(|| Mutex::new(false));
+static PENDING_INSTALL: std::sync::LazyLock<
+    Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
+> = std::sync::LazyLock::new(|| Mutex::new(None));
+
+// phase: 0=空闲 1=下载中 2=安装中 3=下载失败 4=已下载待安装
+static UPD_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static UPD_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static UPD_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[tauri::command]
+fn app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let updater = app
+        .updater()
+        .map_err(|e| format!("更新器未就绪: {e}"))?;
+    match updater.check().await {
+        Ok(Some(update)) => {
+            let ver = update.version.clone();
+            let notes = update.body.clone();
+            *PENDING_UPDATE.lock().unwrap() = Some(update);
+            Ok(serde_json::json!({
+                "hasUpdate": true,
+                "currentVersion": current,
+                "version": ver,
+                "notes": notes,
+            }))
+        }
+        Ok(None) => {
+            *PENDING_UPDATE.lock().unwrap() = None;
+            Ok(serde_json::json!({
+                "hasUpdate": false,
+                "currentVersion": current,
+            }))
+        }
+        Err(e) => Err(format!("检查更新失败: {e}")),
+    }
+}
+
+#[tauri::command]
+async fn install_update() -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let update = {
+        let mut pending = PENDING_UPDATE.lock().unwrap();
+        let Some(u) = pending.take() else {
+            return Err("没有待安装的更新（请先检查更新）".into());
+        };
+        *pending = Some(u.clone());
+        u
+    };
+    {
+        let mut started = INSTALL_STARTED.lock().unwrap();
+        if *started {
+            return Err("更新正在下载中".into());
+        }
+        *started = true;
+    }
+    UPD_TOTAL.store(0, Ordering::SeqCst);
+    UPD_RECEIVED.store(0, Ordering::SeqCst);
+    UPD_PHASE.store(1, Ordering::SeqCst);
+
+    tauri::async_runtime::spawn(async move {
+        let res = update
+            .download(
+                |chunk, total| {
+                    if let Some(t) = total {
+                        UPD_TOTAL.store(t, Ordering::SeqCst);
+                    }
+                    UPD_RECEIVED.fetch_add(chunk as u64, Ordering::SeqCst);
+                },
+                || {},
+            )
+            .await;
+        match res {
+            Ok(bytes) => {
+                *PENDING_INSTALL.lock().unwrap() = Some((update, bytes));
+                UPD_PHASE.store(4, Ordering::SeqCst);
+            }
+            Err(_) => {
+                UPD_PHASE.store(3, Ordering::SeqCst);
+                *INSTALL_STARTED.lock().unwrap() = false;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn apply_update(app: tauri::AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let Some((update, bytes)) = PENDING_INSTALL.lock().unwrap().take() else {
+        return Err("没有已下载的更新包（请先下载）".into());
+    };
+    UPD_PHASE.store(2, Ordering::SeqCst);
+    let r = tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await;
+    match r {
+        Ok(Ok(())) => {
+            #[allow(unreachable_code)]
+            {
+                app.restart();
+                Ok(())
+            }
+        }
+        Ok(Err(e)) => {
+            UPD_PHASE.store(4, Ordering::SeqCst);
+            Err(format!("安装失败: {e}"))
+        }
+        Err(e) => {
+            UPD_PHASE.store(4, Ordering::SeqCst);
+            Err(format!("安装任务失败: {e}"))
+        }
+    }
+}
+
+#[tauri::command]
+fn update_status() -> serde_json::Value {
+    use std::sync::atomic::Ordering;
+    serde_json::json!({
+        "phase": UPD_PHASE.load(Ordering::SeqCst),
+        "received": UPD_RECEIVED.load(Ordering::SeqCst),
+        "total": UPD_TOTAL.load(Ordering::SeqCst),
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -2159,7 +2295,12 @@ fn main() {
             netease_has_cookie,
             netease_user_playlists,
             netease_playlist_tracks,
-            netease_song_pic
+            netease_song_pic,
+            app_version,
+            check_update,
+            install_update,
+            apply_update,
+            update_status
         ])
         .build(tauri::generate_context!())
         .expect("error building music-player")

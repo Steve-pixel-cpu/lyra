@@ -3638,3 +3638,116 @@ if (I18n) {
     renderNpComments();
   });
 }
+
+/* ---------- 7. 应用内自动更新 (tauri-plugin-updater) ---------- */
+const updState = { phase: 'idle', latestVer: '', poll: null };
+
+async function initAppVersion() {
+  if (!TAURI_CORE) return;
+  try {
+    const v = await TAURI_CORE.invoke('app_version');
+    const tag = $('upd-ver-tag');
+    if (tag && v) tag.textContent = `v${v}`;
+  } catch {}
+}
+
+async function runCheckUpdate(silent = false) {
+  if (!TAURI_CORE) return;
+  const checkBtn = $('btn-check-update');
+  const applyBtn = $('btn-apply-update');
+  const desc = $('upd-desc');
+  if (checkBtn) checkBtn.disabled = true;
+  if (!silent && desc) desc.textContent = t('upd.checking');
+  try {
+    const res = await TAURI_CORE.invoke('check_update');
+    if (res && res.hasUpdate && res.version) {
+      updState.phase = 'found';
+      updState.latestVer = res.version;
+      if (desc) desc.textContent = t('upd.found', { v: res.version });
+      if (applyBtn) {
+        applyBtn.textContent = t('upd.download');
+        applyBtn.classList.remove('hidden');
+        applyBtn.disabled = false;
+      }
+      if (silent) toast(t('upd.toast_found', { v: res.version }), 'ok');
+    } else {
+      updState.phase = 'latest';
+      const cur = (res && res.currentVersion) || '1.0.1';
+      if (!silent && desc) desc.textContent = t('upd.latest', { v: cur });
+      if (applyBtn) applyBtn.classList.add('hidden');
+    }
+  } catch (e) {
+    if (!silent && desc) desc.textContent = t('upd.fail', { e: e.message || e });
+  }
+  if (checkBtn) checkBtn.disabled = false;
+}
+
+function startUpdatePoll() {
+  if (updState.poll) clearInterval(updState.poll);
+  updState.poll = setInterval(async () => {
+    if (!TAURI_CORE) return;
+    try {
+      const st = await TAURI_CORE.invoke('update_status');
+      const desc = $('upd-desc');
+      const applyBtn = $('btn-apply-update');
+      if (st.phase === 1) {
+        const pct = st.total > 0 ? Math.min(99, Math.round((st.received / st.total) * 100)) : 0;
+        if (desc) desc.textContent = t('upd.downloading', { pct });
+      } else if (st.phase === 4) {
+        clearInterval(updState.poll);
+        updState.poll = null;
+        updState.phase = 'ready';
+        if (desc) desc.textContent = t('upd.ready');
+        if (applyBtn) {
+          applyBtn.textContent = t('upd.install');
+          applyBtn.disabled = false;
+          applyBtn.classList.remove('hidden');
+        }
+        toast(t('upd.ready'), 'ok');
+      } else if (st.phase === 3) {
+        clearInterval(updState.poll);
+        updState.poll = null;
+        updState.phase = 'found';
+        if (desc) desc.textContent = t('upd.fail', { e: 'download error' });
+        if (applyBtn) {
+          applyBtn.textContent = t('upd.download');
+          applyBtn.disabled = false;
+        }
+      }
+    } catch {}
+  }, 400);
+}
+
+if ($('btn-check-update')) {
+  $('btn-check-update').addEventListener('click', () => runCheckUpdate(false));
+}
+if ($('btn-apply-update')) {
+  $('btn-apply-update').addEventListener('click', async () => {
+    if (!TAURI_CORE) return;
+    const applyBtn = $('btn-apply-update');
+    const desc = $('upd-desc');
+    if (updState.phase === 'ready') {
+      applyBtn.disabled = true;
+      if (desc) desc.textContent = t('upd.installing');
+      try {
+        await TAURI_CORE.invoke('apply_update');
+      } catch (e) {
+        applyBtn.disabled = false;
+        toast(String(e.message || e), 'bad');
+      }
+    } else if (updState.phase === 'found') {
+      applyBtn.disabled = true;
+      if (desc) desc.textContent = t('upd.downloading', { pct: 0 });
+      try {
+        await TAURI_CORE.invoke('install_update');
+        startUpdatePoll();
+      } catch (e) {
+        applyBtn.disabled = false;
+        toast(String(e.message || e), 'bad');
+      }
+    }
+  });
+}
+
+initAppVersion();
+setTimeout(() => runCheckUpdate(true), 4500);
