@@ -3,20 +3,29 @@
  * 完整适配深/浅色主题、自定义强调色，保留 Aulos 双栏设置页与评论/热搜模块
  * ============================================================ */
 
-/* ===== Aulos 纯净色阶令牌 (深色对齐 Aulos/Antigravity, 浅色对齐纯中性 Zinc 灰) ===== */
+/* ===== Spotify 深色系 + 纯中性浅色系令牌 ===== */
 :root {
-  --sp-canvas: #101114;
-  --sp-panel: #0a0b0e;
-  --sp-card: #141519;
-  --sp-card-hover: #23242b;
-  --sp-elevated: #1a1b20;
-  --sp-control: rgba(255, 255, 255, .048);
-  --sp-control-hover: rgba(255, 255, 255, .078);
+  --bg: #121212;
+  --bg-side: #000000;
+  --surface: #181818;
+  --surface-2: #242424;
+  --surface-3: #2a2a2a;
+  --text: #ffffff;
+  --text-2: #b3b3b3;
+  --text-3: #8c8c8c;
+  --pop-bg: rgba(40, 40, 40, .94);
+  --sp-canvas: #000000;
+  --sp-panel: #121212;
+  --sp-card: #181818;
+  --sp-card-hover: #282828;
+  --sp-elevated: #282828;
+  --sp-control: #242424;
+  --sp-control-hover: #2e2e2e;
   --sp-stroke: rgba(255, 255, 255, .07);
-  --sp-stroke-strong: rgba(255, 255, 255, .12);
+  --sp-stroke-strong: rgba(255, 255, 255, .14);
   --sp-btn-fg: #ffffff;
-  --sp-play-bg: #ececf1;
-  --sp-play-fg: #0a0b0e;
+  --sp-play-bg: #ffffff;
+  --sp-play-fg: #000000;
 }
 :root:not([data-accent]) {
   --accent: #9b78d8;
@@ -2220,6 +2229,68 @@ body.is-paused .np-disc.spin { animation-play-state: paused; }
   font-weight: 600;
   vertical-align: middle;
 }
+.d-q-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sp-stroke-strong);
+  background: var(--sp-control);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s, transform .12s;
+}
+.d-q-btn[data-q="exhigh"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.d-q-btn[data-q="lossless"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--sp-btn-fg);
+}
+.d-q-btn[data-q="hires"],
+.d-q-btn[data-q="jyeffect"],
+.d-q-btn[data-q="sky"],
+.d-q-btn[data-q="jymaster"] {
+  border-color: rgba(217, 155, 38, .65);
+  background: linear-gradient(135deg, rgba(245, 196, 81, .22), rgba(217, 145, 32, .16));
+  color: #b87908;
+}
+:root[data-theme="dark"] .d-q-btn[data-q="hires"],
+:root[data-theme="dark"] .d-q-btn[data-q="jyeffect"],
+:root[data-theme="dark"] .d-q-btn[data-q="sky"],
+:root[data-theme="dark"] .d-q-btn[data-q="jymaster"] {
+  color: #f6c95e;
+  border-color: rgba(246, 201, 94, .55);
+  background: linear-gradient(135deg, rgba(246, 201, 94, .22), rgba(217, 145, 32, .14));
+}
+.d-q-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.d-q-btn:active { transform: scale(.96); }
+#quality-menu { min-width: 196px; z-index: 95; }
+#quality-menu .pm-item.active { color: var(--accent); font-weight: 700; }
+.set-select {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-stroke-strong);
+  background: var(--sp-panel);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+.set-select:focus { border-color: var(--accent); }
 
 /* ===== 迷你置顶胶囊模式 ===== */
 :root[data-mini="1"] .topbar { height: 26px; padding-left: 10px; }

@@ -17,6 +17,11 @@
 
   function show(el) {
     if (!el || !el.isConnected) return;
+    const side = el.closest && el.closest('#sidebar');
+    if (side && !side.classList.contains('collapsed')
+      && (el.classList.contains('side-item') || el.classList.contains('side-acct-btn'))) {
+      return;
+    }
     const nativeTitle = el.getAttribute('title');
     const text = nativeTitle || el.getAttribute('data-tip') || '';
     if (!text) return;

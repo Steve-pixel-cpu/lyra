@@ -352,34 +352,53 @@ header.titlebar {
 #accent-hex:focus { border-color: var(--accent-border); }
 #accent-hex::placeholder { color: var(--text-3); }
 
-/* ===== 统一底部居中胶囊 Toast (#toast) ===== */
+/* ===== 统一现代悬浮提示 Toast (#toast) ===== */
 #toast {
   position: fixed;
   left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%) translateY(8px);
-  max-width: min(420px, calc(100vw - 32px));
-  background: var(--pop-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  backdrop-filter: blur(18px) saturate(1.5);
+  bottom: 98px;
+  transform: translateX(-50%) translateY(10px) scale(.97);
+  max-width: min(440px, calc(100vw - 32px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: color-mix(in srgb, var(--sp-elevated, var(--pop-bg)) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  box-shadow: var(--shadow-lg);
-  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .06);
+  font-size: 12.5px;
   font-weight: 500;
-  padding: 7px 16px;
+  letter-spacing: .01em;
+  padding: 9px 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   opacity: 0;
   pointer-events: none;
   z-index: 420;
-  transition: opacity .18s var(--ease), transform .18s var(--ease);
+  transition: opacity .2s var(--ease), transform .22s var(--ease);
 }
-#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-#toast.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); color: var(--ok); }
-#toast.bad { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); color: var(--err); }
+#toast::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-3);
+}
+:root[data-theme="light"] #toast {
+  background: rgba(255, 255, 255, .94);
+  border-color: rgba(15, 23, 42, .08);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .10), 0 2px 6px rgba(15, 23, 42, .05);
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+#toast.ok { border-color: var(--accent-border); color: var(--text); }
+#toast.ok::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#toast.bad { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); color: var(--text); }
+#toast.bad::before { background: var(--err); box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 16%, transparent); }
 
 /* ===== 通用细滚动条 (aulos 配方: 9px, 滑块有最小长度, 内容再长不缩成一小截) ===== */
 ::-webkit-scrollbar { width: 9px; height: 9px; }

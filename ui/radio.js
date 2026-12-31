@@ -194,11 +194,9 @@ async function toggleFavorite(song) {
   if (idx >= 0) {
     state.library.favorites.splice(idx, 1);
     await persistLibrary();
-    toast(`已取消收藏「${song.name}」`);
   } else {
     state.library.favorites.unshift(cleanSongForLib(song));
     await persistLibrary();
-    toast(`已收藏「${song.name}」`, 'ok');
   }
   renderSidebar();
   syncDockSongOps();
@@ -277,7 +275,8 @@ async function resolveUrl(song) {
     return d && d.url ? d.url : null;
   }
   // 网易云统一走 mstream 代理 (带 CORS), 供 WebAudio 音效链取流
-  return `http://mstream.localhost/netease/${encodeURIComponent(String(song.id))}`;
+  const qTag = encodeURIComponent(effectiveSongQuality(song));
+  return `http://mstream.localhost/netease/${encodeURIComponent(String(song.id))}?level=${qTag}`;
 }
 
 function fmtSpeed(bps) {
@@ -388,7 +387,7 @@ if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen)
   }).catch(() => {});
 }
 
-async function downloadSong(song, silentToast = false) {
+async function downloadSong(song, silentToast = false, level = null) {
   if (!song || song.source === 'local') return false;
   if (!TAURI_CORE) {
     toast('仅在桌面端支持下载到本地', 'bad');
@@ -410,6 +409,7 @@ async function downloadSong(song, silentToast = false) {
       source: song.source || 'netease',
       dir: state.dlDir || null,
       taskId: key,
+      level: level || null,
     });
     state.dlTasks.set(key, { name: res.name, status: 'done', bytes: res.size || 0, total: res.size || 0, pct: 100, speed: 0 });
     setTimeout(() => {
@@ -904,7 +904,11 @@ $('rows').addEventListener('click', async e => {
       } else if (act === 'q-add') {
         addToQueue(song);
       } else if (act === 'download') {
-        await downloadSong(song);
+        if (song.source === 'netease') {
+          openQualityMenu(op, song, 'download');
+        } else {
+          await downloadSong(song);
+        }
       } else if (act === 'pl-add') {
         openPlaylistMenu(op, song);
       } else if (act === 'pl-del') {
@@ -1659,6 +1663,7 @@ async function playIndex(i) {
     setPlayingUi(true);
     recordTrackPlay(song);
     syncMediaSession(song);
+    syncTrackQualityBadge(song);
     if (typeof syncNowPlayingSong === 'function') syncNowPlayingSong(song);
   } catch {
     // 播放失败 (如代理 404): 停在原地提示, 不再连环跳
@@ -1830,6 +1835,7 @@ function syncDockSongOps() {
   favBtn.setAttribute('data-tip', has && isFaved(s) ? t('dock.unfav') : t('dock.fav'));
   renderDockArt(s);
   if (typeof syncDockMoreBtn === 'function') syncDockMoreBtn();
+  if (typeof syncTrackQualityBadge === 'function') syncTrackQualityBadge(s);
 }
 
 $('dock-fav').addEventListener('click', () => {
@@ -1919,7 +1925,10 @@ if ($('dock-more-menu')) {
     closeDockMoreMenu();
     if (act === 'dl') {
       const s = curSong();
-      if (s) downloadSong(s);
+      if (s) {
+        if (s.source === 'netease') openQualityMenu($('dock-more'), s, 'download');
+        else downloadSong(s);
+      }
     } else if (act === 'fx') {
       $('fx-panel').classList.remove('hidden');
       renderFxPanel();
@@ -1980,7 +1989,6 @@ $('btn-shuffle').addEventListener('click', () => {
   state.mode = state.mode === 'shuffle' ? 'order' : 'shuffle';
   syncModeUi();
   savePref();
-  toast(state.mode === 'shuffle' ? t('mode.shuffle') : t('mode.order'));
 });
 
 $('btn-repeat').addEventListener('click', () => {
@@ -1989,7 +1997,6 @@ $('btn-repeat').addEventListener('click', () => {
   else state.mode = 'one';
   syncModeUi();
   savePref();
-  toast(t('mode.' + state.mode));
 });
 
 function syncModeUi() {
@@ -2792,7 +2799,6 @@ $('set-mcp-toggle').addEventListener('change', async () => {
   try {
     await TAURI_CORE.invoke('mcp_set_enabled', { enabled: next });
     mcpAlive = next;
-    toast(next ? `点歌服务已开启 :${mcpPort}` : '点歌服务已关闭', 'ok');
   } catch (e) {
     toast(`切换失败: ${e.message || e}`, 'bad');
   }
@@ -3005,8 +3011,41 @@ function initAppearanceSettings() {
     }
   });
 
-  HubTheme.onChange(syncAppearance);
+  let appearanceHydrating = false;
+  const persistAppearance = () => {
+    if (appearanceHydrating || !TAURI_CORE) return;
+    const mode = HubTheme.getMode();
+    const accent = document.documentElement.dataset.accent || '';
+    const inlineAccent = document.documentElement.style.getPropertyValue('--accent').trim();
+    const rgb = inlineAccent ? (localStorage.getItem('hub.accentRgb.home') || inlineAccent) : null;
+    TAURI_CORE.invoke('save_appearance', { mode, accent, rgb }).catch(() => {});
+  };
+
+  HubTheme.onChange(() => {
+    syncAppearance();
+    persistAppearance();
+  });
   syncAppearance();
+
+  if (TAURI_CORE) {
+    TAURI_CORE.invoke('load_appearance').then(saved => {
+      if (!saved || typeof saved !== 'object') return;
+      appearanceHydrating = true;
+      try {
+        if (saved.mode && saved.mode !== HubTheme.getMode()) {
+          HubTheme.setMode(saved.mode);
+        }
+        if (saved.rgb) {
+          HubTheme.setCustomRgb(saved.rgb);
+        } else if (typeof saved.accent === 'string') {
+          HubTheme.setAccent(saved.accent);
+        }
+      } finally {
+        appearanceHydrating = false;
+      }
+      syncAppearance();
+    }).catch(() => {});
+  }
 
   /* 语言切换 (中文 / English) */
   const langSeg = $('set-lang-seg');
@@ -3564,13 +3603,10 @@ $('sleep-opts').addEventListener('click', e => {
   const m = parseInt(b.dataset.min, 10);
   if (m === -1) {
     setSleepTimer(0, true);
-    toast('已设为播完当前歌曲后停止', 'ok');
   } else if (m === 0) {
     setSleepTimer(0, false);
-    toast('已关闭睡眠定时');
   } else {
     setSleepTimer(m, false);
-    toast(`已开启睡眠定时: ${m} 分钟后停止`, 'ok');
   }
   $('sleep-pop').classList.add('hidden');
   syncDockMoreBtn();
@@ -3751,3 +3787,212 @@ if ($('btn-apply-update')) {
 
 initAppVersion();
 setTimeout(() => runCheckUpdate(true), 4500);
+
+/* ---------- 8. 网易云单曲播放音质 & 单曲下载音质 ---------- */
+var audioQuality = 'exhigh';
+const SONG_Q_KEY = 'lyra-song-quality';
+var songQualityMap = {};
+try { songQualityMap = JSON.parse(localStorage.getItem(SONG_Q_KEY)) || {}; } catch {}
+
+var QUALITY_TIERS = [
+  { id: 'standard', short: '128k' },
+  { id: 'higher',   short: '192k' },
+  { id: 'exhigh',   short: 'HQ' },
+  { id: 'lossless', short: 'SQ' },
+  { id: 'hires',    short: 'Hi-Res' },
+  { id: 'jyeffect', short: '环绕' },
+  { id: 'sky',      short: '沉浸' },
+  { id: 'jymaster', short: '母带' },
+];
+
+function effectiveSongQuality(song) {
+  if (song && song.source === 'netease') {
+    const custom = songQualityMap[String(song.id)];
+    if (custom) return custom;
+  }
+  return audioQuality || 'exhigh';
+}
+
+function saveSongQualityMap() {
+  try { localStorage.setItem(SONG_Q_KEY, JSON.stringify(songQualityMap)); } catch {}
+}
+
+function qualityShortLabel(lvl, format, br) {
+  const hit = QUALITY_TIERS.find(x => x.id === lvl);
+  if (hit) return hit.short;
+  if (format === 'flac') return 'SQ';
+  if (br && br >= 300000) return 'HQ';
+  return 'HQ';
+}
+
+async function syncTrackQualityBadge(song, requestedLvl = null) {
+  const btn = $('dock-q-btn');
+  if (!btn) return;
+  if (!song || song.source !== 'netease' || !TAURI_CORE) {
+    btn.classList.add('hidden');
+    delete btn.dataset.q;
+    return;
+  }
+  const reqLvl = requestedLvl || effectiveSongQuality(song);
+  btn.textContent = qualityShortLabel(reqLvl);
+  btn.dataset.q = reqLvl;
+  btn.classList.remove('hidden');
+  const key = srcKey(song);
+  try {
+    const info = await TAURI_CORE.invoke('netease_url', { id: String(song.id), level: reqLvl });
+    const cur = curSong();
+    if (!cur || srcKey(cur) !== key) return;
+    const realLvl = (info && info.level) || reqLvl;
+    const lbl = qualityShortLabel(realLvl, info && info.format, info && info.br);
+    btn.textContent = lbl;
+    btn.dataset.q = realLvl;
+    const parts = [t('q.' + realLvl) || lbl];
+    if (info && info.format) parts.push(String(info.format).toUpperCase());
+    if (info && info.br) parts.push(`${Math.round(info.br / 1000)} kbps`);
+    btn.setAttribute('data-tip', parts.join(' · '));
+    if (requestedLvl && realLvl !== requestedLvl) {
+      songQualityMap[String(song.id)] = realLvl;
+      saveSongQualityMap();
+      toast(`当前歌曲最高可用音质: ${lbl}（已自动回退）`);
+    }
+  } catch {}
+}
+
+const qMenuEl = $('quality-menu');
+let qMenuCtx = null; // { song, mode: 'play' | 'download' }
+
+function closeQualityMenu() {
+  if (qMenuEl) qMenuEl.classList.add('hidden');
+  qMenuCtx = null;
+}
+
+function openQualityMenu(anchorEl, song, mode) {
+  if (!qMenuEl || !song || song.source !== 'netease') return;
+  closePlaylistMenu();
+  closeViewMenu();
+  qMenuCtx = { song, mode };
+  const activeLvl = effectiveSongQuality(song);
+  const title = mode === 'download'
+    ? (I18n && I18n.getLang() === 'en' ? 'Download Quality' : '选择下载音质')
+    : (I18n && I18n.getLang() === 'en' ? 'Track Quality' : '切换本曲音质');
+  qMenuEl.innerHTML =
+    `<div class="pm-head">${esc(title)}</div>` +
+    QUALITY_TIERS.map(item => {
+      const sel = item.id === activeLvl;
+      return `<button class="pm-item${sel ? ' active' : ''}" data-qlvl="${item.id}" type="button">` +
+        `<span>${esc(t('q.' + item.id))}</span>` +
+        `<span class="pm-sub">${sel ? '✓' : esc(item.short)}</span>` +
+      `</button>`;
+    }).join('');
+  qMenuEl.classList.remove('hidden');
+  const r = anchorEl.getBoundingClientRect();
+  const mw = qMenuEl.offsetWidth || 200;
+  const mh = qMenuEl.offsetHeight || 280;
+  const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+  const top = (r.top - mh - 8 > 8) ? (r.top - mh - 8) : Math.min(r.bottom + 6, window.innerHeight - mh - 8);
+  qMenuEl.style.left = `${left}px`;
+  qMenuEl.style.top = `${top}px`;
+}
+
+async function applyTrackQuality(song, lvl) {
+  if (!song || song.source !== 'netease') return;
+  songQualityMap[String(song.id)] = lvl;
+  saveSongQualityMap();
+  const cur = curSong();
+  if (cur && srcKey(cur) === srcKey(song)) {
+    syncTrackQualityBadge(cur, lvl);
+    if (audio.src) {
+      const wasPlaying = !audio.paused;
+      const pos = isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const url = await resolveUrl(cur);
+      if (url) {
+        audio.src = url;
+        audio.addEventListener('loadedmetadata', () => {
+          if (pos > 0 && isFinite(audio.duration)) {
+            audio.currentTime = Math.min(pos, Math.max(0, audio.duration - 0.5));
+          }
+        }, { once: true });
+        if (wasPlaying) audio.play().catch(() => {});
+      }
+    }
+  }
+}
+
+async function applyAudioQuality(nextLevel) {
+  if (!TAURI_CORE) return;
+  try {
+    const saved = await TAURI_CORE.invoke('set_audio_quality', { level: nextLevel });
+    audioQuality = saved || nextLevel;
+    const sel = $('set-quality-select');
+    if (sel) sel.value = audioQuality;
+    const s = curSong();
+    if (s && s.source === 'netease' && !songQualityMap[String(s.id)]) {
+      syncTrackQualityBadge(s, audioQuality);
+      if (audio.src) {
+        const wasPlaying = !audio.paused;
+        const pos = isFinite(audio.currentTime) ? audio.currentTime : 0;
+        const url = await resolveUrl(s);
+        if (url) {
+          audio.src = url;
+          audio.addEventListener('loadedmetadata', () => {
+            if (pos > 0 && isFinite(audio.duration)) {
+              audio.currentTime = Math.min(pos, Math.max(0, audio.duration - 0.5));
+            }
+          }, { once: true });
+          if (wasPlaying) audio.play().catch(() => {});
+        }
+      }
+    }
+  } catch (e) {
+    toast(String(e.message || e), 'bad');
+  }
+}
+
+if ($('dock-q-btn')) {
+  $('dock-q-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    const s = curSong();
+    if (!s || s.source !== 'netease') return;
+    if (qMenuEl && !qMenuEl.classList.contains('hidden') && qMenuCtx && qMenuCtx.mode === 'play') {
+      closeQualityMenu();
+    } else {
+      openQualityMenu($('dock-q-btn'), s, 'play');
+    }
+  });
+}
+if (qMenuEl) {
+  qMenuEl.addEventListener('click', e => {
+    e.stopPropagation();
+    const item = e.target.closest('.pm-item[data-qlvl]');
+    if (!item || !qMenuCtx) return;
+    const lvl = item.dataset.qlvl;
+    const { song, mode } = qMenuCtx;
+    closeQualityMenu();
+    if (mode === 'download') {
+      downloadSong(song, false, lvl);
+    } else {
+      applyTrackQuality(song, lvl);
+    }
+  });
+}
+document.addEventListener('click', e => {
+  if (qMenuEl && !qMenuEl.classList.contains('hidden')
+    && !e.target.closest('#quality-menu') && !e.target.closest('#dock-q-btn')) {
+    closeQualityMenu();
+  }
+});
+
+(async function initAudioQuality() {
+  const sel = $('set-quality-select');
+  if (TAURI_CORE) {
+    try {
+      const q = await TAURI_CORE.invoke('get_audio_quality');
+      if (q) audioQuality = q;
+    } catch {}
+  }
+  if (sel) {
+    sel.value = audioQuality;
+    sel.addEventListener('change', () => applyAudioQuality(sel.value));
+  }
+  syncTrackQualityBadge(curSong());
+})();

@@ -344,6 +344,54 @@ pub async fn song_details(ids: &[i64]) -> Result<Value, String> {
     Ok(data)
 }
 
+/// 网易云音质直链 v1 接口 (支持 standard / higher / exhigh / lossless / hires / jyeffect / sky / jymaster)
+pub async fn song_url_v1(song_id: i64, level: &str) -> Result<Value, String> {
+    let saved = load_cookie();
+    let music_u = saved
+        .split("; ")
+        .find(|kv| kv.starts_with("MUSIC_U="))
+        .map(|kv| kv.trim_start_matches("MUSIC_U=").to_string())
+        .unwrap_or_default();
+    let mut fp = device_header_json();
+    if let Some(obj) = fp.as_object_mut() {
+        obj.insert("MUSIC_U".into(), json!(music_u));
+        obj.insert("os".into(), json!("pc"));
+        obj.insert("appver".into(), json!("3.0.18.203152"));
+    }
+    let encode_type = match level {
+        "standard" | "higher" | "exhigh" => "mp3",
+        _ => "flac",
+    };
+    let payload = json!({
+        "ids": format!("[{song_id}]"),
+        "level": level,
+        "encodeType": encode_type,
+        "immerseType": if level == "sky" { "c51" } else { "" },
+        "header": fp,
+    });
+    let uri = "/api/song/enhance/player/url/v1";
+    let params = eapi_encrypt(uri, &payload.to_string());
+    let mut cookie = String::from("os=pc; appver=3.0.18.203152");
+    if !saved.is_empty() {
+        cookie.push_str("; ");
+        cookie.push_str(&saved);
+    }
+    let resp = crate::http_client()
+        .post(format!("{EAPI_DOMAIN}/eapi/song/enhance/player/url/v1"))
+        .header("User-Agent", IOS_UA)
+        .header("Cookie", cookie)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .form(&[("params", params.as_str())])
+        .send()
+        .await
+        .map_err(|e| format!("eapi v1 请求失败: {e}"))?;
+    let data: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("eapi v1 解析失败: {e}"))?;
+    Ok(data)
+}
+
 /// 网易云每日推荐歌曲 (需登录态)
 pub async fn daily_recommend() -> Result<Value, String> {
     let saved = load_cookie();

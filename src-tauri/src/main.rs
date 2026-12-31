@@ -83,11 +83,82 @@ struct SearchResultDto {
     songs: Vec<SongBrief>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Clone)]
 struct SongUrlDto {
     id: String,
     url: Option<String>,
     source: String,
+    level: Option<String>,
+    br: Option<u64>,
+    format: Option<String>,
+}
+
+fn quality_file() -> PathBuf {
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        return PathBuf::from(profile).join(".tool-hub").join("lyra-quality.txt");
+    }
+    std::env::temp_dir().join("lyra-quality.txt")
+}
+
+fn normalize_quality(q: &str) -> &'static str {
+    match q.trim().to_ascii_lowercase().as_str() {
+        "standard" => "standard",
+        "higher" => "higher",
+        "exhigh" => "exhigh",
+        "lossless" => "lossless",
+        "hires" => "hires",
+        "jyeffect" => "jyeffect",
+        "sky" => "sky",
+        "jymaster" => "jymaster",
+        _ => "exhigh",
+    }
+}
+
+fn audio_quality_store() -> &'static RwLock<String> {
+    static STORE: OnceLock<RwLock<String>> = OnceLock::new();
+    STORE.get_or_init(|| {
+        let initial = std::fs::read_to_string(quality_file())
+            .ok()
+            .map(|s| normalize_quality(&s).to_string())
+            .unwrap_or_else(|| "exhigh".to_string());
+        RwLock::new(initial)
+    })
+}
+
+fn current_audio_quality() -> String {
+    audio_quality_store()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "exhigh".to_string())
+}
+
+type NeteaseLinkCache = RwLock<HashMap<String, (SongUrlDto, Instant)>>;
+
+fn netease_link_cache() -> &'static NeteaseLinkCache {
+    static CACHE: OnceLock<NeteaseLinkCache> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+#[tauri::command]
+fn get_audio_quality() -> String {
+    current_audio_quality()
+}
+
+#[tauri::command]
+fn set_audio_quality(level: String) -> Result<String, String> {
+    let norm = normalize_quality(&level).to_string();
+    if let Ok(mut g) = audio_quality_store().write() {
+        *g = norm.clone();
+    }
+    if let Ok(mut c) = netease_link_cache().write() {
+        c.clear();
+    }
+    let path = quality_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(path, &norm).map_err(|e| e.to_string())?;
+    Ok(norm)
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -326,17 +397,64 @@ async fn netease_song_pic(id: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn netease_url(id: String, br: Option<u32>) -> Result<SongUrlDto, String> {
+async fn netease_url(id: String, br: Option<u32>, level: Option<String>) -> Result<SongUrlDto, String> {
     let song_id = id.trim().to_string();
-    let bitrate = match br.unwrap_or(192000) {
-        128000 | 192000 | 320000 => br.unwrap_or(192000),
-        _ => 192000,
+    let eff_level = level
+        .as_deref()
+        .map(normalize_quality)
+        .map(str::to_string)
+        .unwrap_or_else(current_audio_quality);
+    let cache_key = format!("{song_id}:{eff_level}");
+    if let Ok(cache) = netease_link_cache().read() {
+        if let Some((dto, ts)) = cache.get(&cache_key) {
+            if ts.elapsed() < Duration::from_secs(600) && dto.url.is_some() {
+                return Ok(dto.clone());
+            }
+        }
+    }
+
+    // 1) 优先走 EAPI v1 音质接口 (支持 HQ / 无损 SQ / Hi-Res / 高清环绕 / 沉浸环绕 / 超清母带)
+    if let Ok(num_id) = song_id.parse::<i64>() {
+        if let Ok(v1) = crate::netease_login::song_url_v1(num_id, &eff_level).await {
+            if let Some(item) = v1.pointer("/data/0") {
+                let audio_url = item
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(upgrade_https);
+                if audio_url.is_some() {
+                    let dto = SongUrlDto {
+                        id: song_id.clone(),
+                        url: audio_url,
+                        source: "netease".into(),
+                        level: item.get("level").and_then(|v| v.as_str()).map(str::to_string),
+                        br: item.get("br").and_then(|v| v.as_u64()),
+                        format: item
+                            .get("type")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_ascii_lowercase()),
+                    };
+                    if let Ok(mut cache) = netease_link_cache().write() {
+                        cache.insert(cache_key, (dto.clone(), Instant::now()));
+                    }
+                    return Ok(dto);
+                }
+            }
+        }
+    }
+
+    // 2) 回退旧接口 (兼容匿名/弱网场景, 按请求的音质档位映射码率)
+    let fallback_br = match eff_level.as_str() {
+        "standard" => 128000,
+        "higher" => 192000,
+        "exhigh" => 320000,
+        _ => 999000,
     };
+    let bitrate = br.unwrap_or(fallback_br);
     let url = format!(
         "{NETEASE_BASE}/api/song/enhance/player/url?ids=[{}]&br={bitrate}",
         url_encode_component(&song_id)
     );
-    // 登录态 cookie: VIP 曲目可拿试听片段, 匿名则 url=null
     let cookie = crate::netease_login::load_cookie();
     let mut req = http_client()
         .get(&url)
@@ -355,16 +473,32 @@ async fn netease_url(id: String, br: Option<u32>) -> Result<SongUrlDto, String> 
         .json()
         .await
         .map_err(|e| format!("网易云地址解析失败: {e}"))?;
-    let audio_url = data
-        .pointer("/data/0/url")
+    let item = data.pointer("/data/0");
+    let audio_url = item
+        .and_then(|i| i.get("url"))
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(upgrade_https);
-    Ok(SongUrlDto {
+    let dto = SongUrlDto {
         id: song_id,
         url: audio_url,
         source: "netease".into(),
-    })
+        level: item
+            .and_then(|i| i.get("level"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        br: item.and_then(|i| i.get("br")).and_then(|v| v.as_u64()),
+        format: item
+            .and_then(|i| i.get("type"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_ascii_lowercase()),
+    };
+    if dto.url.is_some() {
+        if let Ok(mut cache) = netease_link_cache().write() {
+            cache.insert(cache_key, (dto.clone(), Instant::now()));
+        }
+    }
+    Ok(dto)
 }
 
 #[derive(serde::Serialize)]
@@ -1025,6 +1159,9 @@ async fn bili_url(bvid: String) -> Result<SongUrlDto, String> {
         url: Some(format!("http://mstream.localhost/bili/{}", url_encode_component(&id))),
         id,
         source: "bili".into(),
+        level: None,
+        br: None,
+        format: None,
     })
 }
 
@@ -1196,12 +1333,13 @@ async fn download_music(
     source: Option<String>,
     dir: Option<String>,
     task_id: Option<String>,
+    level: Option<String>,
 ) -> Result<MusicDownloadDto, String> {
     let src = source.as_deref().unwrap_or("netease");
     let candidate_urls: Vec<String> = if src == "bili" {
         resolve_bili_audio_urls(id.trim()).await?
     } else {
-        let u = netease_url(id.clone(), Some(320000))
+        let u = netease_url(id.clone(), None, level)
             .await?
             .url
             .ok_or_else(|| "无法获取音频下载地址 (可能无版权或需 VIP)".to_string())?;
@@ -1756,9 +1894,19 @@ async fn handle_mstream(req: tauri::http::Request<Vec<u8>>) -> tauri::http::Resp
 
     if let Some(song_id_raw) = path.strip_prefix("/netease/") {
         // 网易云直链代理: 统一走 mstream 使其带 CORS 头, 供 WebAudio (音效) 使用
-        // netease_url 内部已带登录 cookie (VIP 试听)
         let song_id = percent_decode(song_id_raw.trim_matches('/'));
-        let u = match netease_url(song_id.clone(), Some(192000)).await {
+        let req_level = req.uri().query().and_then(|q| {
+            q.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                if k == "level" || k == "q" {
+                    let dec = percent_decode(v);
+                    if !dec.is_empty() { Some(dec) } else { None }
+                } else {
+                    None
+                }
+            })
+        });
+        let u = match netease_url(song_id.clone(), None, req_level).await {
             Ok(u) => {
                 eprintln!("[mstream/netease] id={} FULL_URL={}", song_id, u.url.as_deref().unwrap_or("NONE"));
                 u
@@ -2013,6 +2161,34 @@ struct WinSizeState {
     height: f64,
     #[serde(default)]
     maximized: bool,
+}
+
+fn appearance_file() -> PathBuf {
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        return PathBuf::from(profile).join(".tool-hub").join("lyra-appearance.json");
+    }
+    std::env::temp_dir().join("lyra-appearance.json")
+}
+
+#[tauri::command]
+fn load_appearance() -> Option<serde_json::Value> {
+    let s = std::fs::read_to_string(appearance_file()).ok()?;
+    serde_json::from_str(&s).ok()
+}
+
+#[tauri::command]
+fn save_appearance(mode: String, accent: String, rgb: Option<String>) -> Result<(), String> {
+    let path = appearance_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let val = serde_json::json!({
+        "mode": mode,
+        "accent": accent,
+        "rgb": rgb,
+    });
+    let text = serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
 fn win_state_file() -> PathBuf {
@@ -2301,7 +2477,11 @@ fn main() {
             check_update,
             install_update,
             apply_update,
-            update_status
+            update_status,
+            load_appearance,
+            save_appearance,
+            get_audio_quality,
+            set_audio_quality
         ])
         .build(tauri::generate_context!())
         .expect("error building music-player")
